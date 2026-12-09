@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Predicting Under-Captured Search Clicks: A Rolling-Origin Study</title>
+<meta name="description" content="Research paper: month-ahead prediction of search pages that under-capture clicks for their position, validated against a persistence baseline.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&family=Instrument+Sans:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f5f7f8;--ink:#13202b;--mute:#52606c;--line:#d3dae0;--a:#0a6b6b;--b:#b4691a;--card:#ffffff;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0f161c;--ink:#e6edf2;--mute:#9aa8b4;--line:#2a3640;--a:#4fc3c3;--b:#e0a15a;--card:#16212a;color-scheme:dark}}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:19px/1.65 "Newsreader",Georgia,serif}
+main{max-width:46rem;margin:0 auto;padding:3rem 1.25rem 5rem}
+h1,h2,h3,.sans{font-family:"Instrument Sans",system-ui,sans-serif}
+h1{font-size:2.5rem;line-height:1.12;margin:.2rem 0 .8rem;letter-spacing:-.02em}
+h2{font-size:1.4rem;margin:3rem 0 .6rem;padding-top:1rem;border-top:1px solid var(--line)}
+h3{font-size:1.02rem;margin:1.6rem 0 .3rem}
+p{margin:.7rem 0}
+a{color:var(--a)}
+a:focus-visible{outline:2px solid var(--a);outline-offset:2px}
+.by{color:var(--mute);font-size:.95rem}
+.abstract{background:var(--card);border-left:4px solid var(--a);padding:1rem 1.2rem;margin:1.6rem 0}
+.abstract p{margin:.3rem 0}
+.scroll{overflow-x:auto;margin:1rem 0}
+table{border-collapse:collapse;width:100%;font:15px/1.4 "Instrument Sans",system-ui,sans-serif;min-width:34rem}
+th,td{padding:.45rem .6rem;border-bottom:1px solid var(--line);text-align:right}
+th:first-child,td:first-child,td.l,th.l{text-align:left}
+th{font-weight:600;border-bottom:2px solid var(--ink)}
+figure{margin:1.4rem 0}
+figcaption{font-size:.9rem;color:var(--mute);margin-top:.3rem}
+svg{width:100%;height:auto;display:block}
+.k{display:inline-block;width:.8rem;height:.8rem;border-radius:2px;margin:0 .3rem 0 .8rem;vertical-align:-1px}
+code{font:.85em ui-monospace,Consolas,monospace;background:var(--card);padding:.1em .3em;border-radius:3px}
+.note{color:var(--mute);font-size:.92rem}
+li{margin:.3rem 0}
+@media (max-width:520px){body{font-size:17px}h1{font-size:1.9rem}}
+</style>
+</head>
+<body>
+<main>
+<p class="by sans">Research paper · Machine Learning capstone · December 2026</p>
+<h1>Can we predict which search pages will under-capture clicks next month?</h1>
+<p class="by sans">[Your Name] · <a href="https://github.com/karishmaram-tech/search-ctr-opportunity-capstone">Code and notebooks</a></p>
+
+<div class="abstract">
+<h2 style="border:0;margin:0;padding:0;font-size:1.1rem">Abstract</h2>
+<p>We ask whether a model can identify, one month ahead, which search-visible pages will capture fewer clicks than their ranking position suggests, and whether it can do so better than assuming last month&rsquo;s under-capture simply continues.</p>
+<p>Using about 1.5 million page-month rows from the FlyRank ML Internship warehouse (February 2025 to June 2026), we define under-capture as a bottom-quartile click ratio against a monthly position-only CTR curve, and train gradient boosting on traffic, engagement and content features with a rolling-origin evaluation.</p>
+<p>A persistence baseline is strong (AUC 0.78 to 0.84), but the model beat it on AUC in 5 of 6 folds (mean +0.011) and on average precision in 5 of 6 folds (mean +0.028).</p>
+<p>Top-of-list precision improved in the five later folds (+0.05 to +0.14 at the top 5%) but failed badly in the first fold (0.07 against 0.40), which we report openly.</p>
+<p>The output is a reason-coded review list for human triage; all findings are observed associations, directional, and decision-support only, with no causal claims.</p>
+</div>
+
+<h2>1. Introduction</h2>
+<p>Teams that manage large content libraries cannot review every page. The decision this work supports is simple: <em>which pages should an editor look at first next month?</em> A page that ranks well but earns few clicks is a candidate for a title, snippet or intent review. A page that earns no clicks at all despite many impressions may instead have a tracking problem.</p>
+<p>The natural shortcut is persistence: pages that under-captured this month will probably under-capture next month. It is cheap and, as we show, hard to beat. The question is whether content and engagement signals add anything on top of it.</p>
+
+<h2>2. Data</h2>
+<p><strong>Source.</strong> The FlyRank ML Internship warehouse, release v20260703. We used the daily page performance table (search impressions, clicks, position, and web-analytics sessions and engagement) and the content dimension table (content type, intent, search volume, competition, cost per click, backlinks, word count, category count, creation date).</p>
+<p><strong>Window.</strong> Daily rows from 2025-02 to 2026-06 were aggregated to one row per page per month. January 2025 was skipped because it is a partial month.</p>
+<p><strong>Exclusions.</strong> Rows without search data for the day (only about a third of rows in the June 2026 sample had it); rows where clicks exceeded impressions (none were found); one page-month with a missing position sum; and, for modelling, pages with fewer than 1,000 impressions in either the feature or label month. The last rule means pages that drop out of search entirely are not in the study.</p>
+<p><strong>The panel grows and drifts.</strong> The number of clients rises from 3 to 55 and eligible pages from about 6,000 to 209,000 over the period, and the three largest clients supply roughly half of all impressions. Overall CTR fell from 0.65% to 0.29% by spring 2026, then rose to 0.56% in June 2026 while impressions fell. We cannot explain the June shift from this data.</p>
+<p class="note">All identifiers in this paper are anonymised. No client names, domains, URLs or queries are shown.</p>
+
+<h2>3. Methodology</h2>
+<h3>Expected CTR and the label</h3>
+<p>For each month we fit a position-only CTR curve: pages are binned by rounded average position (1 to 30), and each bin&rsquo;s CTR is computed from eligible pages, with page CTR and impressions clipped at the 99th percentile so single outliers cannot dominate. A page&rsquo;s <em>click ratio</em> is its clicks divided by the clicks the curve expects for its impressions. The label is 1 if a page&rsquo;s click ratio in the <em>next</em> month falls in the bottom quartile of eligible pages.</p>
+<h3>Models</h3>
+<ul>
+<li><strong>Baseline (persistence):</strong> rank pages by lowest click ratio this month.</li>
+<li><strong>Main model:</strong> histogram gradient boosting on percentile-ranked traffic features, engagement features and content features, using only information from the feature month. Percentile ranks make features comparable as overall CTR drifts.</li>
+<li><strong>Blend:</strong> average rank of the two. It did not beat the main model, so it is not discussed further.</li>
+</ul>
+<h3>Validation</h3>
+<p>Rolling origin. For each fold, feature month <em>f</em> predicts month <em>f</em>+1, and the model is trained only on pairs whose label month is <em>f</em> or earlier (checked by an assertion in the code). Folds run from December 2025 to May 2026. An earlier start crashed because the training set was too small, so we started where training had about 47,000 rows. Metrics: AUC, average precision (AP) and precision in the top 5% of scores. Leakage checks: no feature uses the label month; content attributes are static; the 90-day columns of the query table, which overlap the outcome period, were not used.</p>
+<h3>Earlier checks</h3>
+<p>On a first single split (March to April for training, May to June for testing), a position-only model scored AUC 0.44 and a client-level baseline 0.66, so client identity alone does not explain persistence. Within-client persistence was positive for most clients.</p>
+
+<h2>4. Results</h2>
+<figure>
+<svg id="c1" viewBox="0 0 640 280" role="img" aria-label="Average precision by fold for persistence and gradient boosting"></svg>
+<figcaption><span class="k" style="background:var(--b)"></span>Persistence<span class="k" style="background:var(--a)"></span>Gradient boosting. Average precision by test fold (base rate 0.25).</figcaption>
+</figure>
+<figure>
+<svg id="c2" viewBox="0 0 640 280" role="img" aria-label="AUC by fold for persistence and gradient boosting"></svg>
+<figcaption>AUC by test fold. The model leads in every fold except the last, where it ties.</figcaption>
+</figure>
+<div class="scroll"><table>
+<thead><tr><th>Fold (feature month)</th><th>AUC pers.</th><th>AUC model</th><th>AP pers.</th><th>AP model</th><th>P@5% pers.</th><th>P@5% model</th></tr></thead>
+<tbody>
+<tr><td>2025-12</td><td>0.783</td><td>0.799</td><td>0.450</td><td>0.444</td><td>0.396</td><td>0.071</td></tr>
+<tr><td>2026-01</td><td>0.816</td><td>0.836</td><td>0.571</td><td>0.615</td><td>0.671</td><td>0.762</td></tr>
+<tr><td>2026-02</td><td>0.840</td><td>0.853</td><td>0.594</td><td>0.626</td><td>0.681</td><td>0.765</td></tr>
+<tr><td>2026-03</td><td>0.839</td><td>0.851</td><td>0.597</td><td>0.627</td><td>0.682</td><td>0.745</td></tr>
+<tr><td>2026-04</td><td>0.840</td><td>0.848</td><td>0.588</td><td>0.610</td><td>0.670</td><td>0.721</td></tr>
+<tr><td>2026-05*</td><td>0.835</td><td>0.835</td><td>0.585</td><td>0.634</td><td>0.701</td><td>0.836</td></tr>
+</tbody></table></div>
+<p class="note">P@5% uses random tie-breaking averaged over 20 shuffles. *The 2026-05 fold was inspected during development before the rolling design was fixed.</p>
+<p><strong>Reading the table.</strong> Mean improvement over persistence across all six folds is +0.011 AUC, +0.028 AP and +0.017 P@5%. Excluding the inspected fold, AUC (+0.014) and AP (+0.024) gains hold. For P@5%, the five later folds average +0.085, but the all-fold figure is pulled down by 2025-12.</p>
+<p><strong>The 2025-12 failure.</strong> In that fold, 92% of the model&rsquo;s top-5% pages came from one client, 96% of them had zero clicks in the feature month, and only 7% were under-captured the next month. The model had learned from earlier months that zero-click pages stay low, and that did not hold there. We do not know why. We treat early folds, with few clients, as unreliable.</p>
+
+<h2>5. Limitations and honest framing</h2>
+<ul>
+<li><strong>Observed, directional, decision-support.</strong> Nothing here shows why a page under-captures, how Google ranks, or what an edit would earn.</li>
+<li><strong>Position is a weak proxy.</strong> Page-level average position blends many queries. The fitted CTR curve is not monotone (position 1 sits below positions 2 and 3), so &ldquo;expected CTR&rdquo; is a rough benchmark.</li>
+<li><strong>Drift and concentration.</strong> The panel grows from 3 to 55 clients, CTR shifts month to month, and a few clients dominate. Results are not a statement about all sites.</li>
+<li><strong>Post-hoc choices.</strong> The metric emphasis was adjusted after the 2025-12 result, the fold start was moved after a crash, and the 2026-05 fold was seen before the design was fixed. Confidence intervals from an earlier single split were wide and, for some metrics, included zero.</li>
+<li><strong>Static content attributes</strong> come from one snapshot of the content table and may differ from their values in the feature month.</li>
+<li><strong>Scoring detail.</strong> For the final list, percentile features are ranked within the scoring month rather than within a training pair.</li>
+<li><strong>One extreme page</strong> with an implausibly high CTR distorted an early curve; clipping removed its influence.</li>
+</ul>
+
+<h2>6. Ranked recommendations</h2>
+<p>The final model, trained on all labelled pairs, scored pages using June 2026 features to flag risk for the following month. Pages are ranked by <em>risk &times; observed click gap</em>, where the gap is the difference between actual clicks and clicks expected from the April to June position curves (shown as a range). At most five pages per client are listed. &ldquo;Risk&rdquo; is a model score, not a calibrated probability.</p>
+<div class="scroll"><table>
+<thead><tr><th>Page</th><th>Client</th><th>Risk</th><th>Impressions</th><th>Clicks</th><th>Avg position</th><th>Click gap (range)</th><th class="l">Reason codes</th></tr></thead>
+<tbody>
+<tr><td>page_001</td><td>client_01</td><td>0.59</td><td>292,416</td><td>399</td><td>1.9</td><td>892&ndash;1,695</td><td class="l">BELOW_EXPECTED_CTR, LOW_IN_MAY_AND_JUNE</td></tr>
+<tr><td>page_002</td><td>client_01</td><td>0.82</td><td>145,022</td><td>46</td><td>2.5</td><td>600&ndash;949</td><td class="l">BELOW_EXPECTED_CTR, LOW_IN_MAY_AND_JUNE</td></tr>
+<tr><td>page_003</td><td>client_02</td><td>0.78</td><td>212,758</td><td>252</td><td>4.8</td><td>470&ndash;927</td><td class="l">BELOW_EXPECTED_CTR, LOW_IN_MAY_AND_JUNE</td></tr>
+<tr><td>page_004</td><td>client_03</td><td>0.84</td><td>235,427</td><td>45</td><td>7.1</td><td>468&ndash;704</td><td class="l">BELOW_EXPECTED_CTR, LOW_IN_MAY_AND_JUNE</td></tr>
+<tr><td>page_007</td><td>client_03</td><td>0.79</td><td>179,662</td><td>0</td><td>7.8</td><td>455&ndash;499</td><td class="l">ZERO_CLICKS_VERIFY_TRACKING, LOW_ENGAGEMENT</td></tr>
+<tr><td>page_008</td><td>client_04</td><td>0.88</td><td>169,233</td><td>23</td><td>7.5</td><td>346&ndash;515</td><td class="l">BELOW_EXPECTED_CTR, LOW_ENGAGEMENT</td></tr>
+</tbody></table></div>
+<p class="note">Excerpt of the top 20 of 50, showing 6 of the 16 clients represented. The full top 50 spans 16 clients, with a total observed gap of about 11,700 to 20,500 clicks per month; 6% of the 50 are flagged for tracking checks.</p>
+<h3>Action playbook</h3>
+<ul>
+<li><strong>Zero clicks with 5,000+ impressions:</strong> verify tracking and indexing before touching content.</li>
+<li><strong>Below expected CTR and low in both of the last two months:</strong> review the title and description against the dominant search intent first; this is the highest-priority group.</li>
+<li><strong>Below expected CTR with low engagement:</strong> check whether the page answers the intent it ranks for, then consider a content rewrite.</li>
+<li><strong>Everything else:</strong> monitor next month. Re-score after each change window, and treat any improvement as correlational.</li>
+</ul>
+<p class="note">Reason codes are readable rules applied to each page, not model explanations. <code>ON_PAGE_ONE</code> applied to nearly every listed page, so it carries little information.</p>
+
+<h2>7. Reproducibility</h2>
+<p>All code is in the <a href="https://github.com/karishmaram-tech/search-ctr-opportunity-capstone">project repository</a>; the main analysis is <a href="https://github.com/karishmaram-tech/search-ctr-opportunity-capstone/blob/main/work/capstone.ipynb">work/capstone.ipynb</a>. To rerun it: request access to the dataset on Hugging Face, set a read token as <code>HF_TOKEN</code>, and run the notebook top to bottom. Aggregation uses DuckDB over <code>hf://</code> and writes local monthly files; modelling uses scikit-learn. The random seed is fixed to 0. No raw data or tokens are committed.</p>
+
+<h2>8. Acknowledgments and data credit</h2>
+<p>Built on the <a href="https://flyrank.ai" target="_blank" rel="noopener">FlyRank ML Internship dataset</a>. Thanks to FlyRank for releasing the warehouse for learning and research.</p>
+</main>
+<script>
+(function(){
+var folds=["2025-12","2026-01","2026-02","2026-03","2026-04","2026-05"];
+var css=getComputedStyle(document.documentElement);
+function draw(id,p,g,lo,hi,step){
+  var s=document.getElementById(id),W=640,H=280,L=48,R=16,T=16,B=36,n=folds.length;
+  var gw=(W-L-R)/n,bw=gw*0.32,h="";
+  function y(v){return T+(H-T-B)*(1-(v-lo)/(hi-lo));}
+  for(var v=lo;v<=hi+1e-9;v+=step){
+    h+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+y(v)+'" y2="'+y(v)+'" stroke="var(--line)"/>';
+    h+='<text x="'+(L-6)+'" y="'+(y(v)+4)+'" text-anchor="end" font-size="12" fill="var(--mute)" font-family="Instrument Sans,sans-serif">'+v.toFixed(2)+'</text>';
+  }
+  for(var i=0;i<n;i++){
+    var x0=L+i*gw+gw*0.14;
+    [[p[i],"var(--b)",0],[g[i],"var(--a)",1]].forEach(function(d){
+      var x=x0+d[2]*(bw+4),yy=y(d[0]);
+      h+='<rect x="'+x+'" y="'+yy+'" width="'+bw+'" height="'+(y(lo)-yy)+'" fill="'+d[1]+'"/>';
+      h+='<text x="'+(x+bw/2)+'" y="'+(yy-4)+'" text-anchor="middle" font-size="11" fill="var(--ink)" font-family="Instrument Sans,sans-serif">'+d[0].toFixed(2)+'</text>';
+    });
+    h+='<text x="'+(L+i*gw+gw/2)+'" y="'+(H-12)+'" text-anchor="middle" font-size="12" fill="var(--mute)" font-family="Instrument Sans,sans-serif">'+folds[i]+'</text>';
+  }
+  s.innerHTML=h;
+}
+draw("c1",[.450,.571,.594,.597,.588,.585],[.444,.615,.626,.627,.610,.634],0.4,0.7,0.1);
+draw("c2",[.783,.816,.840,.839,.840,.835],[.799,.836,.853,.851,.848,.835],0.7,0.9,0.05);
+})();
+</script>
+</body>
+</html>
